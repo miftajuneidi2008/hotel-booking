@@ -33,7 +33,14 @@ class FrontDeskController extends Controller
 
         $departures = $inHouse->filter(fn (Booking $b): bool => $b->check_out->toDateString() <= $today)->values();
 
+        $awaitingApproval = Booking::query()
+            ->with('room.roomType')
+            ->where('status', BookingStatus::PendingApproval->value)
+            ->oldest()
+            ->get();
+
         return view('staff.front-desk', [
+            'awaitingApproval' => $awaitingApproval,
             'arrivals' => $arrivals,
             'inHouse' => $inHouse,
             'departures' => $departures,

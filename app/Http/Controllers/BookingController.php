@@ -2,20 +2,24 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PaymentMethod;
 use App\Enums\RoomStatus;
 use App\Exceptions\BookingException;
 use App\Http\Requests\CancelBookingRequest;
 use App\Http\Requests\ReviewBookingRequest;
 use App\Http\Requests\StoreBookingRequest;
+use App\Http\Requests\UploadPaymentSlipRequest;
 use App\Models\Booking;
 use App\Models\Room;
 use App\Models\RoomType;
 use App\Services\BookingService;
+use App\Services\PaymentSlipAlertService;
 use App\Support\StayRules;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 /**
@@ -23,7 +27,10 @@ use Illuminate\View\View;
  */
 class BookingController extends Controller
 {
-    public function __construct(private readonly BookingService $bookings) {}
+    public function __construct(
+        private readonly BookingService $bookings,
+        private readonly PaymentSlipAlertService $slipAlerts,
+    ) {}
 
     /**
      * Search page. With dates it lists the room types that still have a free room.
@@ -83,7 +90,8 @@ class BookingController extends Controller
     }
 
     /**
-     * Step 3: save the booking. The system assigns a free room of the chosen type.
+     * Step 3: save the booking with the payment slip. The system assigns a free room of the chosen type, but the
+     * booking is only confirmed (and the room taken) when the receptionist approves the slip.
      */
     public function store(StoreBookingRequest $request): RedirectResponse
     {
@@ -92,8 +100,14 @@ class BookingController extends Controller
 
         $type = RoomType::query()->where('slug', $input['type'])->firstOrFail();
 
+        $slipPath = $request->file('payment_slip')->store('payment-slips', 'local');
+
+        if ($slipPath === false) {
+            return back()->withInput()->with('error', __('We could not save your payment slip. Please try again.'));
+        }
+
         try {
-            $booking = $this->bookings->bookRoomType($type, [
+            $booking = $this->bookings->requestRoomType($type, [
                 'check_in' => $checkIn,
                 'check_out' => $checkOut,
                 'guests' => $guests,
@@ -101,14 +115,58 @@ class BookingController extends Controller
                 'guest_phone' => $input['guest_phone'],
                 'guest_email' => $input['guest_email'] ?? null,
                 'notes' => $input['notes'] ?? null,
+                'payment_slip_path' => $slipPath,
+                'payment_slip_method' => PaymentMethod::from($input['payment_method']),
+                'payment_slip_reference' => $input['payment_reference'] ?? null,
             ], $request->user());
         } catch (BookingException $e) {
+            Storage::disk('local')->delete($slipPath);
+
             return $this->backToSearch($checkIn, $checkOut, $guests, $type->slug)->with('error', $e->getMessage());
         }
 
+        $this->slipAlerts->submitted($booking);
+
         return redirect()
             ->route('my-bookings.show', $booking)
-            ->with('status', __('Your booking is confirmed. Please keep your reference: :reference', ['reference' => $booking->reference]));
+            ->with('status', __('Your booking request was sent. Your room is reserved as soon as the receptionist approves your payment slip. Please keep your reference: :reference', ['reference' => $booking->reference]));
+    }
+
+    /**
+     * Send a new payment slip, for example after the receptionist rejected the first one.
+     */
+    public function uploadSlip(UploadPaymentSlipRequest $request, Booking $booking): RedirectResponse
+    {
+        $input = $request->validated();
+
+        $slipPath = $request->file('payment_slip')->store('payment-slips', 'local');
+
+        if ($slipPath === false) {
+            return back()->with('error', __('We could not save your payment slip. Please try again.'));
+        }
+
+        try {
+            $replaced = $this->bookings->replacePaymentSlip(
+                $booking,
+                $slipPath,
+                PaymentMethod::from($input['payment_method']),
+                $input['payment_reference'] ?? null,
+            );
+        } catch (BookingException $e) {
+            Storage::disk('local')->delete($slipPath);
+
+            return back()->with('error', $e->getMessage());
+        }
+
+        if ($replaced !== null) {
+            Storage::disk('local')->delete($replaced);
+        }
+
+        $this->slipAlerts->submitted($booking->refresh());
+
+        return redirect()
+            ->route('my-bookings.show', $booking)
+            ->with('status', __('Your new payment slip was sent. The receptionist will check it soon.'));
     }
 
     public function mine(Request $request): View
@@ -142,6 +200,20 @@ class BookingController extends Controller
         return redirect()
             ->route('my-bookings.show', $booking)
             ->with('status', __('Your booking has been cancelled.'));
+    }
+
+    public function requestRefund(CancelBookingRequest $request, Booking $booking): RedirectResponse
+    {
+        Gate::authorize('requestRefund', $booking);
+
+        $booking->update([
+            'refund_requested_at' => now(),
+            'refund_request_reason' => $request->validated('reason'),
+        ]);
+
+        return redirect()
+            ->route('my-bookings.show', $booking)
+            ->with('status', __('Your refund request was sent. The hotel will contact you.'));
     }
 
     private function backToSearch(string $checkIn, string $checkOut, int $guests, string $slug): RedirectResponse

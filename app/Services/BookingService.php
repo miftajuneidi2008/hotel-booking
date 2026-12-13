@@ -17,6 +17,8 @@ use Illuminate\Support\Facades\DB;
 
 class BookingService
 {
+    public function __construct(private readonly PaymentService $payments) {}
+
     /**
      * Rooms free for the whole stay that can sleep $guests people.
      *
@@ -103,6 +105,24 @@ class BookingService
     }
 
     /**
+     * Guest self-service with a payment slip: the guest picks a room type and uploads the slip of the payment.
+     * The booking waits for the receptionist ("awaiting payment approval"). It does not hold the room until
+     * the receptionist approves the slip (see approvePayment()).
+     *
+     * @param  array{check_in: string, check_out: string, guests: int, guest_name: string, guest_phone: string, guest_email?: ?string, notes?: ?string, payment_slip_path: string, payment_slip_method: PaymentMethod, payment_slip_reference?: ?string}  $data
+     *
+     * @throws BookingException
+     */
+    public function requestRoomType(RoomType $type, array $data, User $customer): Booking
+    {
+        return $this->reserve(
+            candidateRoomIds: $type->rooms()->pluck('id')->all(),
+            data: $data + ['source' => BookingSource::Online, 'awaiting_approval' => true],
+            customer: $customer,
+        );
+    }
+
+    /**
      * Desk booking: the receptionist picks a specific room.
      *
      * @param  array{check_in: string, check_out: string, guests: int, guest_name: string, guest_phone: string, guest_email?: ?string, notes?: ?string, source: BookingSource, deposit_amount?: float|int|string|null, deposit_method?: ?PaymentMethod, deposit_reference?: ?string, check_in_now?: bool}  $data
@@ -129,10 +149,11 @@ class BookingService
         $checkIn = (string) $data['check_in'];
         $checkOut = (string) $data['check_out'];
         $guests = (int) $data['guests'];
+        $awaitingApproval = (bool) ($data['awaiting_approval'] ?? false);
 
-        return DB::transaction(function () use ($candidateRoomIds, $data, $customer, $staff, $checkIn, $checkOut, $guests): Booking {
+        return DB::transaction(function () use ($candidateRoomIds, $data, $customer, $staff, $checkIn, $checkOut, $guests, $awaitingApproval): Booking {
             // One guest cannot hold two rooms for the same nights (this includes a guest who is in the house now).
-            $this->assertGuestHasNoOverlappingStay($data, $customer, $checkIn, $checkOut);
+            $this->assertGuestHasNoOverlappingStay($data, $customer, $checkIn, $checkOut, $awaitingApproval);
 
             $rooms = Room::query()
                 ->whereKey($candidateRoomIds)
@@ -158,7 +179,7 @@ class BookingService
 
             $quote = $this->quote($room->roomType, $checkIn, $checkOut);
 
-            $checkInNow = ($data['check_in_now'] ?? false) && $checkIn === today()->toDateString();
+            $checkInNow = ! $awaitingApproval && ($data['check_in_now'] ?? false) && $checkIn === today()->toDateString();
 
             if ($checkInNow && $room->status !== RoomStatus::Clean) {
                 throw BookingException::roomNotReady($room->number);
@@ -175,7 +196,11 @@ class BookingService
                 'user_id' => $customer?->id,
                 'created_by' => $staff?->id,
                 'source' => $data['source'],
-                'status' => $checkInNow ? BookingStatus::CheckedIn : BookingStatus::Confirmed,
+                'status' => match (true) {
+                    $checkInNow => BookingStatus::CheckedIn,
+                    $awaitingApproval => BookingStatus::PendingApproval,
+                    default => BookingStatus::Confirmed,
+                },
                 'check_in' => $checkIn,
                 'check_out' => $checkOut,
                 'guests' => $guests,
@@ -189,6 +214,10 @@ class BookingService
                 'deposit_method' => $deposit > 0 ? ($data['deposit_method'] ?? null) : null,
                 'deposit_reference' => $deposit > 0 ? ($data['deposit_reference'] ?? null) : null,
                 'checked_in_at' => $checkInNow ? now() : null,
+                'payment_slip_path' => $awaitingApproval ? ($data['payment_slip_path'] ?? null) : null,
+                'payment_slip_method' => $awaitingApproval ? ($data['payment_slip_method'] ?? null) : null,
+                'payment_slip_reference' => $awaitingApproval ? ($data['payment_slip_reference'] ?? null) : null,
+                'payment_slip_uploaded_at' => $awaitingApproval ? now() : null,
             ]);
 
             if ($checkInNow) {
@@ -205,18 +234,28 @@ class BookingService
      * goes through "Change room". The guest is matched by account (online) or by phone number.
      * Agents book for many different guests with their own phone, so they are matched by account only.
      *
+     * A guest who sent a payment slip for some of these nights and is still waiting for approval counts too,
+     * when $includePending is true, so the same guest cannot send the same request twice.
+     *
      * @param  array<string, mixed>  $data
      *
      * @throws BookingException
      */
-    private function assertGuestHasNoOverlappingStay(array $data, ?User $customer, string $checkIn, string $checkOut): void
+    private function assertGuestHasNoOverlappingStay(array $data, ?User $customer, string $checkIn, string $checkOut, bool $includePending = false): void
     {
         $source = $data['source'] ?? null;
         $matchByPhone = $source !== BookingSource::Agent;
         $phone = $matchByPhone ? $this->phoneKey((string) ($data['guest_phone'] ?? '')) : '';
 
         $existing = Booking::query()
-            ->blocking()
+            ->when(
+                $includePending,
+                fn ($query) => $query->whereIn('status', [
+                    ...array_map(fn (BookingStatus $status): string => $status->value, BookingStatus::blocking()),
+                    BookingStatus::PendingApproval->value,
+                ]),
+                fn ($query) => $query->blocking(),
+            )
             ->overlapping($checkIn, $checkOut)
             ->get(['id', 'user_id', 'guest_phone', 'status'])
             ->first(fn (Booking $other): bool => ($customer !== null && $other->user_id !== null && (int) $other->user_id === (int) $customer->id)
@@ -248,7 +287,7 @@ class BookingService
             // Re-read under a lock so a double click cannot cancel twice.
             $fresh = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
 
-            if (! $fresh->isConfirmed()) {
+            if (! $fresh->isConfirmed() && ! $fresh->isAwaitingApproval()) {
                 throw BookingException::cannotCancel();
             }
 
@@ -261,5 +300,140 @@ class BookingService
 
             return $fresh;
         });
+    }
+
+    /**
+     * The receptionist checked the payment slip and the money arrived: the booking becomes confirmed, the room is
+     * taken for the dates, and the payment is recorded on the guest bill. Everything after this (check-in, changes,
+     * check-out) works like for any other confirmed booking.
+     *
+     * The room is checked again here, because the booking did not hold it while it waited. If the room that was
+     * picked is gone, another free room of the same type is used. If there is none, nothing is saved.
+     *
+     * @param  array{amount: float|int|string, method: string, reference?: ?string}  $data
+     *
+     * @throws BookingException
+     */
+    public function approvePayment(Booking $booking, array $data, User $by): Booking
+    {
+        return DB::transaction(function () use ($booking, $data, $by): Booking {
+            $fresh = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            if (! $fresh->isAwaitingApproval()) {
+                throw BookingException::notAwaitingApproval();
+            }
+
+            if ($fresh->check_out->toDateString() <= today()->toDateString()) {
+                throw new BookingException('The dates of this booking have already passed, so it cannot be confirmed. Reject the payment slip or cancel the booking.');
+            }
+
+            $room = $this->freeRoomToConfirm($fresh);
+
+            $fresh->update([
+                'room_id' => $room->id,
+                'status' => BookingStatus::Confirmed,
+                'payment_reviewed_by' => $by->id,
+                'payment_reviewed_at' => now(),
+                'payment_rejection_reason' => null,
+            ]);
+
+            // Records the money on the guest bill. If it fails (no reference, amount too high) everything above is undone.
+            $this->payments->record($fresh, [
+                'amount' => $data['amount'],
+                'method' => $data['method'],
+                'reference' => $data['reference'] ?? null,
+            ], $by);
+
+            return $fresh->load('room.roomType');
+        });
+    }
+
+    /**
+     * The payment slip is not good (wrong amount, unreadable, money not received). The booking keeps waiting and the
+     * guest sees the reason and can upload a new slip.
+     *
+     * @throws BookingException
+     */
+    public function rejectPayment(Booking $booking, string $reason, User $by): Booking
+    {
+        return DB::transaction(function () use ($booking, $reason, $by): Booking {
+            $fresh = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            if (! $fresh->isAwaitingApproval()) {
+                throw BookingException::notAwaitingApproval();
+            }
+
+            $fresh->update([
+                'payment_rejection_reason' => $reason,
+                'payment_reviewed_by' => $by->id,
+                'payment_reviewed_at' => now(),
+            ]);
+
+            return $fresh;
+        });
+    }
+
+    /**
+     * The guest uploads a new payment slip after the old one was rejected.
+     *
+     * @return string|null The path of the slip that was replaced, so the caller can delete the file.
+     *
+     * @throws BookingException
+     */
+    public function replacePaymentSlip(Booking $booking, string $path, PaymentMethod $method, ?string $reference): ?string
+    {
+        return DB::transaction(function () use ($booking, $path, $method, $reference): ?string {
+            $fresh = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            if (! $fresh->isAwaitingApproval()) {
+                throw BookingException::notAwaitingApproval();
+            }
+
+            $old = $fresh->payment_slip_path;
+
+            $fresh->update([
+                'payment_slip_path' => $path,
+                'payment_slip_method' => $method,
+                'payment_slip_reference' => $reference,
+                'payment_slip_uploaded_at' => now(),
+                'payment_reviewed_by' => null,
+                'payment_reviewed_at' => null,
+                'payment_rejection_reason' => null,
+            ]);
+
+            return $old;
+        });
+    }
+
+    /**
+     * The room that will hold the booking: the room picked when the guest booked if it is still free, otherwise
+     * another free room of the same type that sleeps enough guests.
+     *
+     * @throws BookingException
+     */
+    private function freeRoomToConfirm(Booking $booking): Room
+    {
+        $checkIn = $booking->check_in->toDateString();
+        $checkOut = $booking->check_out->toDateString();
+
+        $rooms = Room::query()
+            ->where('room_type_id', $booking->room->room_type_id)
+            ->where('status', '!=', RoomStatus::OutOfService->value)
+            ->with('roomType')
+            ->orderBy('floor')
+            ->orderBy('number')
+            ->lockForUpdate()
+            ->get()
+            ->sortBy(fn (Room $room): int => $room->id === $booking->room_id ? 0 : 1)
+            ->values();
+
+        $room = $rooms->first(fn (Room $room): bool => $room->roomType->capacity >= $booking->guests
+            && ! $room->bookings()
+                ->blocking()
+                ->overlapping($checkIn, $checkOut)
+                ->where('bookings.id', '!=', $booking->id)
+                ->exists());
+
+        return $room ?? throw BookingException::noRoomLeftToApprove();
     }
 }

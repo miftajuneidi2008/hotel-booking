@@ -51,6 +51,10 @@ return [
             'icon' => 'M8 3L3 6l2 4 3-1v11h8V9l3 1 2-4-5-3a4 4 0 01-8 0z'],
     ],
 
+    // Where guests send their payment (bank account, Telebirr number). Shown when they upload a payment slip.
+    // The owner can change it in the admin screens (Site settings); this is only the starting value.
+    'payment_instructions' => env('HOTEL_PAYMENT_INSTRUCTIONS'),
+
     'contact' => [
         'address' => 'Your street, Your city, Ethiopia',
         'phone' => '+251 900 000 000',

@@ -30,6 +30,8 @@ class SettingsService
         'tax.business.address',
         'tax.business.phone',
         'tax.business.email',
+        'app.name',
+        'hotel.payment_instructions',
     ];
 
     /** @return array<string, mixed> */

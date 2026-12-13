@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BookingController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\PaymentSlipController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoomListingController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\Staff\CalendarController;
 use App\Http\Controllers\Staff\FrontDeskController;
 use App\Http\Controllers\Staff\GroupBookingController;
 use App\Http\Controllers\Staff\InHouseController;
+use App\Http\Controllers\Staff\PaymentApprovalController;
 use App\Http\Controllers\Staff\StayController;
 use Illuminate\Support\Facades\Route;
 
@@ -37,6 +39,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/my-bookings', [BookingController::class, 'mine'])->name('my-bookings.index');
     Route::get('/my-bookings/{booking}', [BookingController::class, 'show'])->name('my-bookings.show');
     Route::patch('/my-bookings/{booking}/cancel', [BookingController::class, 'cancel'])->name('my-bookings.cancel');
+    Route::post('/my-bookings/{booking}/refund-request', [BookingController::class, 'requestRefund'])->name('my-bookings.refund-request');
+    Route::post('/my-bookings/{booking}/payment-slip', [BookingController::class, 'uploadSlip'])->name('my-bookings.payment-slip');
+
+    // The picture of a payment slip (private: the guest who booked and the front desk only).
+    Route::get('/payment-slips/{booking}', [PaymentSlipController::class, 'show'])->name('payment-slips.show');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -51,6 +58,10 @@ Route::middleware(['auth', 'verified', 'can:manage-bookings'])->prefix('staff')-
     Route::post('bookings', [StaffBookingController::class, 'store'])->name('bookings.store');
     Route::get('bookings/{booking}', [StaffBookingController::class, 'show'])->name('bookings.show');
     Route::patch('bookings/{booking}/cancel', [StaffBookingController::class, 'cancel'])->name('bookings.cancel');
+
+    // Payment slips sent by guests who booked on the website: approve (confirms the booking) or reject.
+    Route::patch('bookings/{booking}/payment/approve', [PaymentApprovalController::class, 'approve'])->name('bookings.payment.approve');
+    Route::patch('bookings/{booking}/payment/reject', [PaymentApprovalController::class, 'reject'])->name('bookings.payment.reject');
 
     // Change a confirmed booking (dates, guests, room, guest details).
     Route::get('bookings/{booking}/edit', [BookingChangeController::class, 'edit'])->name('bookings.edit');

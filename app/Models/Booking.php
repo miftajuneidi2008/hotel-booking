@@ -29,6 +29,9 @@ use Illuminate\Support\Str;
     'settlement_amount', 'settlement_method', 'settlement_reference',
     'checked_out_at', 'checked_out_by', 'checkout_unpaid_amount', 'checkout_override_reason', 'checkout_approved_by',
     'checked_in_at', 'cancelled_at', 'cancelled_by', 'cancellation_reason',
+    'payment_slip_path', 'payment_slip_method', 'payment_slip_reference', 'payment_slip_uploaded_at',
+    'payment_reviewed_by', 'payment_reviewed_at', 'payment_rejection_reason',
+    'refund_requested_at', 'refund_request_reason', 'refund_resolved_at',
 ])]
 class Booking extends Model
 {
@@ -66,6 +69,9 @@ class Booking extends Model
             'source' => BookingSource::class,
             'status' => BookingStatus::class,
             'deposit_method' => PaymentMethod::class,
+            'payment_slip_method' => PaymentMethod::class,
+            'payment_slip_uploaded_at' => 'datetime',
+            'payment_reviewed_at' => 'datetime',
             'check_in' => 'date',
             'check_out' => 'date',
             'guests' => 'integer',
@@ -79,6 +85,8 @@ class Booking extends Model
             'checked_in_at' => 'datetime',
             'checked_out_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'refund_requested_at' => 'datetime',
+            'refund_resolved_at' => 'datetime',
         ];
     }
 
@@ -161,6 +169,28 @@ class Booking extends Model
         return round((float) $this->deposit_amount + (float) $this->settlement_amount + $this->paymentsNet(), 2);
     }
 
+    /** The guest asked for money back and staff have not paid it all yet. */
+    public function hasPendingRefundRequest(): bool
+    {
+        if ($this->refund_requested_at === null || $this->refund_resolved_at !== null) {
+            return false;
+        }
+
+        // Money is on the bill: pending until staff have refunded all of it.
+        if ($this->payments()->active()->exists() || (float) $this->deposit_amount > 0 || (float) $this->settlement_amount > 0) {
+            return $this->amountPaid() > 0;
+        }
+
+        // Only a payment slip was sent and never approved: pending until staff close the request.
+        return $this->payment_slip_path !== null;
+    }
+
+    /** The guest paid, or sent a payment slip, so a cancelled booking may need money paid back. */
+    public function hasMoneyToRefund(): bool
+    {
+        return $this->amountPaid() > 0 || $this->payment_slip_path !== null;
+    }
+
     public function balanceDue(): float
     {
         // Room nights + extra charges - discounts (guest bill, section 5.4) - money received.
@@ -199,6 +229,18 @@ class Booking extends Model
     public function isConfirmed(): bool
     {
         return $this->status === BookingStatus::Confirmed;
+    }
+
+    /** Booked online with a payment slip that the receptionist has not approved yet. */
+    public function isAwaitingApproval(): bool
+    {
+        return $this->status === BookingStatus::PendingApproval;
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function paymentReviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'payment_reviewed_by');
     }
 
     public function shortReference(): string

@@ -1,4 +1,7 @@
 <x-guest-layout>
+    <!-- Hotel name (set by the admin in Site settings) -->
+    <h1 class="mb-4 text-center text-xl font-bold text-gray-800">{{ config('app.name') }}</h1>
+
     <form method="POST" action="{{ route('register') }}">
         @csrf
 

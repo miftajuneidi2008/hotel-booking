@@ -39,6 +39,16 @@ class BookingException extends RuntimeException
         return new self(__('This guest already has a booking for some of these nights. Change that booking instead, or choose different dates.'));
     }
 
+    public static function noRoomLeftToApprove(): self
+    {
+        return new self('No room of this type is free for these dates any more, so this booking cannot be confirmed. Reject the payment slip or cancel the booking, and give the guest their money back.');
+    }
+
+    public static function notAwaitingApproval(): self
+    {
+        return new self('This booking is not waiting for payment approval.');
+    }
+
     public static function cannotCancel(): self
     {
         return new self(__('Only a confirmed booking can be cancelled.'));

@@ -170,6 +170,29 @@
                 @endif
             </div>
 
+            @if ($booking->hasPendingRefundRequest())
+                <p class="bg-amber-50 text-amber-900 shadow-sm sm:rounded-lg px-6 py-4 text-sm font-medium">
+                    {{ __('The guest asked for a refund on :date: :reason', ['date' => $booking->refund_requested_at->translatedFormat('M j, Y'), 'reason' => $booking->refund_request_reason]) }}
+                    @if ($booking->payment_slip_path)
+                        <a href="{{ route('payment-slips.show', $booking) }}" target="_blank" rel="noopener" class="underline">{{ __('View payment slip') }}</a>.
+                    @endif
+                    @if ($booking->amountPaid() > 0)
+                        {{ __('Use "Record a refund" below.') }}
+                    @else
+                        {{ __('No payment was recorded on the bill. Pay the guest back outside the system, then close the request.') }}
+                    @endif
+                </p>
+                @if ($booking->amountPaid() <= 0)
+                    @can('create', \App\Models\Payment::class)
+                        <form method="POST" action="{{ route('staff.refund-request.resolve', $booking) }}">
+                            @csrf
+                            @method('PATCH')
+                            <button type="submit" class="rounded-md bg-gray-800 px-4 py-2 text-xs font-semibold uppercase tracking-widest text-white hover:bg-gray-700">{{ __('Close refund request') }}</button>
+                        </form>
+                    @endcan
+                @endif
+            @endif
+
             {{-- Section 5.5: payments, part payments and refunds --}}
             <x-payments-panel :booking="$booking" />
 

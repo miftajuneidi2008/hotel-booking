@@ -14,6 +14,31 @@
                 <p role="alert" class="font-medium text-sm text-red-600">{{ $value }}</p>
             @endsession
 
+            {{-- Payment slips waiting for approval --}}
+            @if ($awaitingApproval->isNotEmpty())
+                <section>
+                    <h3 class="font-semibold text-gray-800">{{ __('Payment slips to check') }} <span class="text-gray-500">({{ $awaitingApproval->count() }})</span></h3>
+                    <div class="mt-3 bg-white shadow-sm sm:rounded-lg overflow-hidden">
+                        <ul class="divide-y divide-gray-100 text-sm">
+                            @foreach ($awaitingApproval as $booking)
+                                <li class="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
+                                    <div>
+                                        <a href="{{ route('staff.bookings.show', $booking) }}" class="font-medium text-gray-900 hover:underline">{{ $booking->guest_name }}</a>
+                                        <span class="block text-gray-500">
+                                            {{ $booking->room->roomType->name }}
+                                            &middot; {{ $booking->check_in->format('M j') }} &ndash; {{ $booking->check_out->format('M j') }}
+                                            &middot; ETB {{ number_format($booking->total_amount, 2) }}
+                                            @if ($booking->payment_rejection_reason) &middot; {{ __('waiting for a new slip') }} @endif
+                                        </span>
+                                    </div>
+                                    <x-link-button :href="route('staff.bookings.show', $booking)">{{ __('Review') }}</x-link-button>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                </section>
+            @endif
+
             {{-- Arrivals --}}
             <section>
                 <h3 class="font-semibold text-gray-800">{{ __('Arrivals') }} <span class="text-gray-500">({{ $arrivals->count() }})</span></h3>

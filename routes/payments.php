@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth', 'verified'])->prefix('staff')->name('staff.')->group(function () {
     Route::post('bookings/{booking}/payments', [PaymentController::class, 'store'])->name('payments.store');
     Route::post('bookings/{booking}/refunds', [PaymentController::class, 'refund'])->name('payments.refund');
+    Route::patch('bookings/{booking}/refund-request/resolve', [PaymentController::class, 'resolveRefundRequest'])->name('refund-request.resolve');
     Route::patch('payments/{payment}/void', [PaymentController::class, 'void'])->name('payments.void');
 
     Route::get('cash-summary', [CashSummaryController::class, 'index'])->name('cash-summary');

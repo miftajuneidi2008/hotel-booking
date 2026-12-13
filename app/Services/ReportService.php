@@ -58,7 +58,7 @@ class ReportService
 
         $arrivals = Booking::query()->with('room')
             ->whereDate('check_in', $date)
-            ->where('status', '!=', BookingStatus::Cancelled->value)
+            ->whereNotIn('status', [BookingStatus::Cancelled->value, BookingStatus::PendingApproval->value])
             ->orderBy('guest_name')->get();
 
         $departures = Booking::query()->with('room')

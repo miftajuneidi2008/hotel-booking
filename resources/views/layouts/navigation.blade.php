@@ -80,6 +80,10 @@
                             <x-dropdown-link :href="route('admin.settings.tax.edit')">
                                 {{ __('Tax settings') }}
                             </x-dropdown-link>
+
+                            <x-dropdown-link :href="route('admin.settings.site.edit')">
+                                {{ __('Site settings') }}
+                            </x-dropdown-link>
                         @endcan
 
                         <!-- Authentication -->
@@ -167,6 +171,10 @@
                 @can('manage-settings')
                     <x-responsive-nav-link :href="route('admin.settings.tax.edit')">
                         {{ __('Tax settings') }}
+                    </x-responsive-nav-link>
+
+                    <x-responsive-nav-link :href="route('admin.settings.site.edit')">
+                        {{ __('Site settings') }}
                     </x-responsive-nav-link>
                 @endcan
 

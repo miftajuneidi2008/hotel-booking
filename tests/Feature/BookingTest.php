@@ -11,11 +11,21 @@ use App\Models\User;
 use App\Services\BookingService;
 use App\Exceptions\BookingException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class BookingTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Payment slips are saved on the private disk.
+        Storage::fake('local');
+    }
 
     private function dates(int $in = 5, int $nights = 2): array
     {
@@ -32,6 +42,8 @@ class BookingTest extends TestCase
             'type' => $type->slug,
             'guest_name' => 'Abebe Kebede',
             'guest_phone' => '+251 911 000 000',
+            'payment_method' => 'bank_transfer',
+            'payment_slip' => UploadedFile::fake()->image('slip.jpg'),
         ];
     }
 
@@ -60,7 +72,7 @@ class BookingTest extends TestCase
             ->assertRedirect(route('login'));
     }
 
-    public function test_guest_can_book_and_a_free_room_is_assigned(): void
+    public function test_guest_can_book_with_a_payment_slip_and_a_free_room_is_assigned(): void
     {
         $type = RoomType::factory()->create(['capacity' => 2, 'base_rate' => 1000]);
         $room = Room::factory()->for($type)->create();
@@ -74,7 +86,10 @@ class BookingTest extends TestCase
         $this->assertSame($room->id, $booking->room_id);
         $this->assertSame($user->id, $booking->user_id);
         $this->assertSame('online', $booking->source->value);
-        $this->assertSame(BookingStatus::Confirmed, $booking->status);
+        // The booking waits for the receptionist to approve the payment slip.
+        $this->assertSame(BookingStatus::PendingApproval, $booking->status);
+        $this->assertNotNull($booking->payment_slip_path);
+        Storage::disk('local')->assertExists($booking->payment_slip_path);
         $this->assertEqualsWithDelta(2000.0, (float) $booking->total_amount, 0.01);
     }
 
@@ -84,12 +99,29 @@ class BookingTest extends TestCase
         Room::factory()->for($type)->create(); // only one room
         $first = User::factory()->create();
         $second = User::factory()->create();
-        $payload = $this->guestPayload($type, $this->dates());
+        $desk = User::factory()->receptionist()->create();
+        $dates = $this->dates();
 
-        $this->actingAs($first)->post(route('booking.store'), $payload);
-        $this->actingAs($second)->post(route('booking.store'), $payload)->assertSessionHas('error');
+        // Both guests can send a payment slip, because a request does not hold the room.
+        $this->actingAs($first)->post(route('booking.store'), $this->guestPayload($type, $dates));
+        $this->actingAs($second)->post(route('booking.store'), ['guest_phone' => '+251 922 000 000'] + $this->guestPayload($type, $dates))
+            ->assertSessionMissing('error');
 
-        $this->assertSame(1, Booking::query()->count());
+        $this->assertSame(2, Booking::query()->count());
+
+        // Only the first one the receptionist approves gets the room.
+        [$one, $two] = Booking::query()->orderBy('id')->get()->all();
+        $approval = fn (Booking $booking) => $this->actingAs($desk)->patch(route('staff.bookings.payment.approve', $booking), [
+            'amount' => (float) $booking->total_amount,
+            'method' => 'bank_transfer',
+            'reference' => 'FT-1',
+        ]);
+
+        $approval($one)->assertSessionMissing('error');
+        $approval($two)->assertSessionHas('error');
+
+        $this->assertSame(BookingStatus::Confirmed, $one->fresh()->status);
+        $this->assertSame(BookingStatus::PendingApproval, $two->fresh()->status);
     }
 
     public function test_a_guest_can_arrive_on_the_day_another_guest_leaves(): void

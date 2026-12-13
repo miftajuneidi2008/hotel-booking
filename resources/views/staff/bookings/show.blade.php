@@ -39,6 +39,85 @@
                 @endif
             </div>
 
+            {{-- Payment slip sent by a guest who booked on the website: approve it to confirm the booking and take the room --}}
+            @if ($booking->isAwaitingApproval())
+                @php
+                    $approval = $errors->getBag('approval');
+                    $rejection = $errors->getBag('rejection');
+                @endphp
+                <div class="bg-white shadow-sm sm:rounded-lg p-6 space-y-6">
+                    <div>
+                        <h3 class="font-semibold text-gray-800">{{ __('Payment slip') }}</h3>
+                        <p class="mt-1 text-sm text-gray-600">{{ __('The guest sent this payment slip. Check it against your bank or Telebirr records, then approve or reject it. The room is taken only when you approve.') }}</p>
+                    </div>
+
+                    <dl class="grid gap-4 text-sm sm:grid-cols-3">
+                        <div><dt class="text-gray-500">{{ __('Sent') }}</dt><dd class="mt-1 text-gray-900">{{ $booking->payment_slip_uploaded_at?->format('M j, Y H:i') ?? '—' }}</dd></div>
+                        <div><dt class="text-gray-500">{{ __('Paid with') }}</dt><dd class="mt-1 text-gray-900">{{ $booking->payment_slip_method ? __($booking->payment_slip_method->label()) : '—' }}</dd></div>
+                        <div><dt class="text-gray-500">{{ __('Reference') }}</dt><dd class="mt-1 text-gray-900">{{ $booking->payment_slip_reference ?? '—' }}</dd></div>
+                    </dl>
+
+                    @if ($booking->payment_slip_path)
+                        <a href="{{ route('payment-slips.show', $booking) }}" target="_blank" rel="noopener" class="inline-block">
+                            <img src="{{ route('payment-slips.show', $booking) }}" alt="{{ __('Payment slip') }}" class="max-h-96 rounded-md border border-gray-200">
+                        </a>
+                    @endif
+
+                    @if ($booking->payment_rejection_reason)
+                        <p class="text-sm text-red-700">
+                            {{ __('Rejected') }} {{ $booking->payment_reviewed_at?->format('M j, Y H:i') }}@if ($booking->paymentReviewer) {{ __('by') }} {{ $booking->paymentReviewer->name }}@endif:
+                            {{ $booking->payment_rejection_reason }}. {{ __('Waiting for the guest to send a new slip.') }}
+                        </p>
+                    @endif
+
+                    <form method="POST" action="{{ route('staff.bookings.payment.approve', $booking) }}" class="space-y-4 border-t border-gray-100 pt-6">
+                        @csrf
+                        @method('PATCH')
+                        <h4 class="font-semibold text-gray-800">{{ __('Approve payment') }}</h4>
+
+                        <div class="grid gap-4 sm:grid-cols-3">
+                            <div>
+                                <x-input-label for="approve_amount" :value="__('Amount received (ETB)')" />
+                                <x-text-input id="approve_amount" name="amount" type="number" step="0.01" min="0.01" required class="mt-1 block w-full"
+                                              :value="old('amount', $approval->any() ? null : max($booking->balanceDue(), 0))" />
+                                <x-input-error :messages="$approval->get('amount')" class="mt-2" />
+                            </div>
+                            <div>
+                                <x-input-label for="approve_method" :value="__('Paid with')" />
+                                <x-select-input id="approve_method" name="method" required class="mt-1 block w-full">
+                                    @foreach (\App\Enums\PaymentMethod::cases() as $method)
+                                        <option value="{{ $method->value }}" @selected(old('method', $booking->payment_slip_method?->value ?? \App\Enums\PaymentMethod::BankTransfer->value) === $method->value)>{{ __($method->label()) }}</option>
+                                    @endforeach
+                                </x-select-input>
+                                <x-input-error :messages="$approval->get('method')" class="mt-2" />
+                            </div>
+                            <div>
+                                <x-input-label for="approve_reference" :value="__('Reference number')" />
+                                <x-text-input id="approve_reference" name="reference" type="text" maxlength="100" class="mt-1 block w-full"
+                                              :value="old('reference', $booking->payment_slip_reference)" />
+                                <x-input-error :messages="$approval->get('reference')" class="mt-2" />
+                            </div>
+                        </div>
+
+                        <x-primary-button>{{ __('Approve and confirm booking') }}</x-primary-button>
+                    </form>
+
+                    <form method="POST" action="{{ route('staff.bookings.payment.reject', $booking) }}" class="space-y-4 border-t border-gray-100 pt-6">
+                        @csrf
+                        @method('PATCH')
+                        <h4 class="font-semibold text-gray-800">{{ __('Reject payment slip') }}</h4>
+
+                        <div class="max-w-md">
+                            <x-input-label for="reject_reason" :value="__('Reason (the guest will see it)')" />
+                            <x-text-input id="reject_reason" name="reason" type="text" required maxlength="255" class="mt-1 block w-full" />
+                            <x-input-error :messages="$rejection->get('reason')" class="mt-2" />
+                        </div>
+
+                        <x-danger-button>{{ __('Reject slip') }}</x-danger-button>
+                    </form>
+                </div>
+            @endif
+
             <div class="bg-white shadow-sm sm:rounded-lg p-6">
                 <div class="flex items-center justify-between gap-4">
                     <h3 class="font-semibold text-gray-800">{{ __('Price') }}</h3>
@@ -184,6 +263,12 @@
                     @method('PATCH')
 
                     <h3 class="font-semibold text-gray-800">{{ __('Cancel booking') }}</h3>
+
+                    @if ($booking->isAwaitingApproval() && $booking->payment_slip_path)
+                        <p class="mt-2 text-sm text-yellow-700">
+                            {{ __('The guest sent a payment slip that was not approved. If the money reached your account, give it back to the guest by hand.') }}
+                        </p>
+                    @endif
 
                     @if ((float) $booking->deposit_amount > 0)
                         <p class="mt-2 text-sm text-yellow-700">

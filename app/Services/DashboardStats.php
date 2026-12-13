@@ -108,6 +108,7 @@ class DashboardStats
 
         // Colors carry meaning: blue = waiting, green = in the house, grey = done, red = lost.
         $statusColors = [
+            BookingStatus::PendingApproval->value => '#f59e0b',
             BookingStatus::Confirmed->value => '#3b82f6',
             BookingStatus::CheckedIn->value => '#10b981',
             BookingStatus::CheckedOut->value => '#d4d4d4',

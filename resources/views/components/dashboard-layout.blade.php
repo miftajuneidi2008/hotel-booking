@@ -77,7 +77,8 @@
                 ['label' => 'Rooms', 'route' => 'admin.rooms.index', 'active' => 'admin.rooms.*', 'icon' => 'rooms', 'show' => $user->can('manage-property')],
                 ['label' => 'Room types', 'route' => 'admin.room-types.index', 'active' => 'admin.room-types.*', 'icon' => 'types', 'show' => $user->can('manage-property')],
                 ['label' => 'Users', 'route' => 'admin.users.index', 'active' => 'admin.users.*', 'icon' => 'groups', 'show' => $user->can('viewAny', \App\Models\User::class)],
-                ['label' => 'Tax settings', 'route' => 'admin.settings.tax.edit', 'active' => 'admin.settings.*', 'icon' => 'adjust', 'show' => $user->can('manage-settings')],
+                ['label' => 'Tax settings', 'route' => 'admin.settings.tax.edit', 'active' => 'admin.settings.tax*', 'icon' => 'adjust', 'show' => $user->can('manage-settings')],
+                ['label' => 'Site settings', 'route' => 'admin.settings.site.edit', 'active' => 'admin.settings.site*', 'icon' => 'adjust', 'show' => $user->can('manage-settings')],
             ],
         ],
     ];

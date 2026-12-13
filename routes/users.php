@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\SiteSettingsController;
 use App\Http\Controllers\Admin\TaxSettingsController;
 use App\Http\Controllers\Admin\UserController;
 use Illuminate\Support\Facades\Route;
@@ -17,4 +18,8 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
     // Tax settings (VAT, service charge, TIN): owner only (manage-settings gate).
     Route::get('settings/tax', [TaxSettingsController::class, 'edit'])->middleware('can:manage-settings')->name('settings.tax.edit');
     Route::put('settings/tax', [TaxSettingsController::class, 'update'])->middleware('can:manage-settings')->name('settings.tax.update');
+
+    // Website name and payment instructions: owner only (manage-settings gate).
+    Route::get('settings/site', [SiteSettingsController::class, 'edit'])->middleware('can:manage-settings')->name('settings.site.edit');
+    Route::put('settings/site', [SiteSettingsController::class, 'update'])->middleware('can:manage-settings')->name('settings.site.update');
 });

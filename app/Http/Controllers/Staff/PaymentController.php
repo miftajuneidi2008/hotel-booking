@@ -11,6 +11,7 @@ use App\Models\Booking;
 use App\Models\Payment;
 use App\Services\PaymentService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * Take a payment, pay a refund, or void a wrong entry on a guest bill (FR-20, FR-21, FR-22).
@@ -40,6 +41,16 @@ class PaymentController extends Controller
         }
 
         return $this->back($booking)->with('status', "Refund {$refund->number} recorded: ETB ".number_format((float) $refund->amount, 2).'.');
+    }
+
+    /** The guest asked for money back but nothing was recorded on the bill (an unapproved slip): staff close the request. */
+    public function resolveRefundRequest(Booking $booking): RedirectResponse
+    {
+        Gate::authorize('create', Payment::class);
+
+        $booking->update(['refund_resolved_at' => now()]);
+
+        return $this->back($booking)->with('status', __('Refund request closed.'));
     }
 
     public function void(VoidPaymentRequest $request, Payment $payment): RedirectResponse
