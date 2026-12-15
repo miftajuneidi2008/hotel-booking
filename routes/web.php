@@ -34,20 +34,21 @@ Route::get('/rooms/{room}', [RoomListingController::class, 'show'])->name('rooms
 
 Route::middleware('auth')->group(function () {
     Route::get('/booking/review', [BookingController::class, 'review'])->name('booking.review');
-    Route::post('/booking', [BookingController::class, 'store'])->name('booking.store');
+    Route::post('/booking', [BookingController::class, 'store'])->middleware('throttle:bookings')->name('booking.store');
 
     Route::get('/my-bookings', [BookingController::class, 'mine'])->name('my-bookings.index');
+    Route::get('/my-refunds', [BookingController::class, 'refunds'])->name('my-refunds.index');
     Route::get('/my-bookings/{booking}', [BookingController::class, 'show'])->name('my-bookings.show');
     Route::patch('/my-bookings/{booking}/cancel', [BookingController::class, 'cancel'])->name('my-bookings.cancel');
-    Route::post('/my-bookings/{booking}/refund-request', [BookingController::class, 'requestRefund'])->name('my-bookings.refund-request');
-    Route::post('/my-bookings/{booking}/payment-slip', [BookingController::class, 'uploadSlip'])->name('my-bookings.payment-slip');
+    Route::post('/my-bookings/{booking}/refund-request', [BookingController::class, 'requestRefund'])->middleware('throttle:bookings')->name('my-bookings.refund-request');
+    Route::post('/my-bookings/{booking}/payment-slip', [BookingController::class, 'uploadSlip'])->middleware('throttle:bookings')->name('my-bookings.payment-slip');
 
     // The picture of a payment slip (private: the guest who booked and the front desk only).
     Route::get('/payment-slips/{booking}', [PaymentSlipController::class, 'show'])->name('payment-slips.show');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->middleware('throttle:password-check')->name('profile.destroy');
 
 });
 

@@ -13,8 +13,14 @@ Route::middleware(['auth', 'throttle:10,1'])
 
 // Chapa sends the guest's browser back here. Not behind "auth" on purpose: the payment is verified with
 // Chapa first, and the guest is then sent to their booking page (which does need a login).
-Route::get('/chapa/return/{txRef}', [OnlinePaymentController::class, 'return'])->name('chapa.return');
+Route::get('/chapa/return/{txRef}', [OnlinePaymentController::class, 'return'])
+    ->middleware('throttle:chapa-return')
+    ->name('chapa.return');
 
-// Called by Chapa itself. Add /chapa/webhook and /chapa/callback to the CSRF exceptions (see INSTALL.md).
-Route::match(['get', 'post'], '/chapa/callback', [OnlinePaymentController::class, 'callback'])->name('chapa.callback');
-Route::post('/chapa/webhook', [OnlinePaymentController::class, 'webhook'])->name('chapa.webhook');
+// Called by Chapa itself. Both URLs are exempt from CSRF in bootstrap/app.php (Chapa has no session or token).
+Route::match(['get', 'post'], '/chapa/callback', [OnlinePaymentController::class, 'callback'])
+    ->middleware('throttle:chapa-hook')
+    ->name('chapa.callback');
+Route::post('/chapa/webhook', [OnlinePaymentController::class, 'webhook'])
+    ->middleware('throttle:chapa-hook')
+    ->name('chapa.webhook');

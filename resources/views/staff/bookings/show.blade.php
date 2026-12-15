@@ -256,6 +256,10 @@
                 </div>
             @endif
 
+            @if ($booking->refund_requested_at)
+                @include('staff.refunds._request', ['booking' => $booking])
+            @endif
+
             @can('cancel', $booking)
                 <form method="POST" action="{{ route('staff.bookings.cancel', $booking) }}" class="bg-white shadow-sm sm:rounded-lg p-6"
                       onsubmit="return confirm('{{ __('Cancel this booking?') }}')">

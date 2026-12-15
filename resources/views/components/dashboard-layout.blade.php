@@ -20,6 +20,7 @@
         'trend' => 'M13 7h8m0 0v8m0-8l-8 8-4-4-6 6',
         'document' => 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
         'cash' => 'M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z',
+        'refund' => 'M3 10h10a5 5 0 010 10H9m-6-10l4-4m-4 4l4 4',
         'adjust' => 'M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4',
     ];
 
@@ -38,6 +39,7 @@
                 ['label' => 'Bookings', 'route' => 'staff.bookings.index', 'active' => 'staff.bookings.*', 'icon' => 'bookings', 'show' => $isStaff],
                 ['label' => 'Calendar', 'route' => 'staff.calendar', 'active' => 'staff.calendar', 'icon' => 'calendar', 'show' => $isStaff],
                 ['label' => 'Groups', 'route' => 'staff.groups.index', 'active' => 'staff.groups.*', 'icon' => 'groups', 'show' => $isStaff],
+                ['label' => 'Refund requests', 'route' => 'staff.refund-requests.index', 'active' => 'staff.refund-requests.*', 'icon' => 'refund', 'show' => $isStaff, 'badge' => $isStaff ? app(\App\Services\RefundRequestService::class)->awaitingDecisionCount() : 0],
             ],
         ],
         [
@@ -69,6 +71,7 @@
             'title' => 'My stays',
             'items' => [
                 ['label' => 'My bookings', 'route' => 'my-bookings.index', 'active' => 'my-bookings.*', 'icon' => 'bookings', 'show' => ! $isStaff],
+                ['label' => 'Cancel & refunds', 'route' => 'my-refunds.index', 'active' => 'my-refunds.*', 'icon' => 'refund', 'show' => ! $isStaff],
             ],
         ],
         [
@@ -136,6 +139,9 @@
                                                class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors {{ $focus }} {{ $active ? 'bg-neutral-100 font-semibold text-ink' : 'font-medium text-neutral-600 hover:bg-neutral-50 hover:text-ink' }}">
                                                 <svg class="size-5 shrink-0 {{ $active ? 'text-brand' : 'text-neutral-400' }}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ $icons[$item['icon']] }}"/></svg>
                                                 {{ __($item['label']) }}
+                                                @if (! empty($item['badge']))
+                                                    <span class="ms-auto rounded-full bg-brand-dark px-2 py-0.5 text-xs font-semibold text-white" aria-label="{{ __(':count waiting', ['count' => $item['badge']]) }}">{{ $item['badge'] }}</span>
+                                                @endif
                                             </a>
                                         </li>
                                     @endforeach

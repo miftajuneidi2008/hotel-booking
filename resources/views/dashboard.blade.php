@@ -258,6 +258,31 @@
                     </div>
                 </section>
             @endif
+
+            {{-- Cancel a booking and ask for a refund --}}
+            @php
+                $canAsk = $refundOverview['refundable']->count();
+                $open = $refundOverview['requests']->filter(fn ($b) => in_array($b->refundRequestState(), ['requested', 'approved'], true))->count();
+            @endphp
+            <section class="rounded-xl bg-white p-6 ring-1 ring-neutral-200" aria-labelledby="refund-heading">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div class="max-w-md">
+                        <h2 id="refund-heading" class="text-lg font-semibold text-ink">{{ __('Need to cancel or get a refund?') }}</h2>
+                        <p class="mt-1 text-sm text-muted">{{ __('Cancel a booking, ask the hotel for your money back, and see the answer here.') }}</p>
+                        @if ($canAsk > 0 || $open > 0)
+                            <p class="mt-2 text-sm font-medium text-ink">
+                                @if ($canAsk > 0)
+                                    {{ trans_choice(':count cancelled booking can ask for a refund.|:count cancelled bookings can ask for a refund.', $canAsk, ['count' => $canAsk]) }}
+                                @endif
+                                @if ($open > 0)
+                                    {{ trans_choice(':count refund request is in progress.|:count refund requests are in progress.', $open, ['count' => $open]) }}
+                                @endif
+                            </p>
+                        @endif
+                    </div>
+                    <x-dashboard.button :href="route('my-refunds.index')">{{ __('Cancel & refunds') }}</x-dashboard.button>
+                </div>
+            </section>
         </div>
     @endif
 </x-dashboard-layout>

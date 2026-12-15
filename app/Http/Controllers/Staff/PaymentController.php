@@ -10,6 +10,7 @@ use App\Http\Requests\VoidPaymentRequest;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Services\PaymentService;
+use App\Services\RefundRequestService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
 
@@ -19,7 +20,10 @@ use Illuminate\Support\Facades\Gate;
  */
 class PaymentController extends Controller
 {
-    public function __construct(private readonly PaymentService $payments) {}
+    public function __construct(
+        private readonly PaymentService $payments,
+        private readonly RefundRequestService $refundRequests,
+    ) {}
 
     public function store(StorePaymentRequest $request, Booking $booking): RedirectResponse
     {
@@ -34,21 +38,30 @@ class PaymentController extends Controller
 
     public function refund(StoreRefundRequest $request, Booking $booking): RedirectResponse
     {
+        $wasOpen = $booking->hasPendingRefundRequest();
+
         try {
             $refund = $this->payments->refund($booking, $request->validated(), $request->user());
         } catch (BookingException $e) {
             return $this->back($booking, 'refund')->with('error', $e->getMessage());
         }
 
+        // An approved request that this refund settles: tell the guest the money is on its way.
+        $this->refundRequests->notifyIfSettled($booking, $wasOpen);
+
         return $this->back($booking)->with('status', "Refund {$refund->number} recorded: ETB ".number_format((float) $refund->amount, 2).'.');
     }
 
-    /** The guest asked for money back but nothing was recorded on the bill (an unapproved slip): staff close the request. */
+    /** An approved refund with nothing on the bill (an unapproved slip) was paid back outside the system: staff close the request. */
     public function resolveRefundRequest(Booking $booking): RedirectResponse
     {
         Gate::authorize('create', Payment::class);
 
-        $booking->update(['refund_resolved_at' => now()]);
+        try {
+            $this->refundRequests->markPaidOut($booking, request()->user());
+        } catch (BookingException $e) {
+            return $this->back($booking)->with('error', $e->getMessage());
+        }
 
         return $this->back($booking)->with('status', __('Refund request closed.'));
     }

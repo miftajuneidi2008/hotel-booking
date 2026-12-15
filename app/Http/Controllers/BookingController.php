@@ -14,6 +14,7 @@ use App\Models\Room;
 use App\Models\RoomType;
 use App\Services\BookingService;
 use App\Services\PaymentSlipAlertService;
+use App\Services\RefundRequestService;
 use App\Support\StayRules;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,6 +31,7 @@ class BookingController extends Controller
     public function __construct(
         private readonly BookingService $bookings,
         private readonly PaymentSlipAlertService $slipAlerts,
+        private readonly RefundRequestService $refunds,
     ) {}
 
     /**
@@ -197,6 +199,19 @@ class BookingController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
+        // The guest can ask for their money back in the same step.
+        if ($request->boolean('request_refund')) {
+            try {
+                $this->refunds->request($booking->refresh(), $request->validated('reason'));
+
+                return redirect()
+                    ->route('my-bookings.show', $booking)
+                    ->with('status', __('Your booking has been cancelled and your refund request was sent. The hotel will review it.'));
+            } catch (BookingException) {
+                // Nothing was paid, so there is nothing to ask back. The booking is cancelled all the same.
+            }
+        }
+
         return redirect()
             ->route('my-bookings.show', $booking)
             ->with('status', __('Your booking has been cancelled.'));
@@ -206,14 +221,21 @@ class BookingController extends Controller
     {
         Gate::authorize('requestRefund', $booking);
 
-        $booking->update([
-            'refund_requested_at' => now(),
-            'refund_request_reason' => $request->validated('reason'),
-        ]);
+        try {
+            $this->refunds->request($booking, $request->validated('reason'));
+        } catch (BookingException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()
             ->route('my-bookings.show', $booking)
-            ->with('status', __('Your refund request was sent. The hotel will contact you.'));
+            ->with('status', __('Your refund request was sent. The hotel will review it and tell you the answer.'));
+    }
+
+    /** One place to cancel a booking, ask for money back, and follow the answer. */
+    public function refunds(Request $request): View
+    {
+        return view('bookings.refunds', $this->refunds->overviewFor($request->user()));
     }
 
     private function backToSearch(string $checkIn, string $checkOut, int $guests, string $slug): RedirectResponse

@@ -138,13 +138,46 @@
         @endif
 
         @if ($booking->refund_requested_at)
-            <p class="mt-6 rounded-2xl bg-amber-50 px-5 py-4 text-sm font-medium text-ink">
-                {{ $booking->hasPendingRefundRequest() ? __('Refund requested on :date. The hotel will contact you.', ['date' => $booking->refund_requested_at->translatedFormat('M j, Y')]) : __('Your refund was paid.') }}
-            </p>
+            @php($refundState = $booking->refundRequestState())
+            <div id="refund-status" role="status" class="mt-6 rounded-2xl px-5 py-4 text-sm {{ $refundState === 'rejected' ? 'bg-rose-50 text-brand-dark' : ($refundState === 'paid' ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-ink') }}">
+                <p class="font-semibold">
+                    @switch ($refundState)
+                        @case ('approved')
+                            {{ __('Refund approved: ETB :amount', ['amount' => number_format((float) $booking->refund_approved_amount, 2)]) }}
+                            @break
+                        @case ('rejected')
+                            {{ __('Refund request not approved') }}
+                            @break
+                        @case ('paid')
+                            {{ __('Your refund was paid.') }}
+                            @break
+                        @default
+                            {{ __('Refund requested on :date', ['date' => $booking->refund_requested_at->translatedFormat('M j, Y')]) }}
+                    @endswitch
+                </p>
+                <p class="mt-1 font-medium">
+                    @switch ($refundState)
+                        @case ('approved')
+                            {{ __('The hotel will pay it back to you. You will get a message when it is paid.') }}
+                            @break
+                        @case ('rejected')
+                            {{ $booking->refund_decision_note }}
+                            {{ __('If you have a question, please contact the hotel.') }}
+                            @break
+                        @case ('paid')
+                            @break
+                        @default
+                            {{ __('The hotel will review your request and tell you the answer.') }}
+                    @endswitch
+                    @if ($refundState === 'approved' && $booking->refund_decision_note)
+                        {{ $booking->refund_decision_note }}
+                    @endif
+                </p>
+            </div>
         @endif
 
         @can('requestRefund', $booking)
-            <form method="POST" action="{{ route('my-bookings.refund-request', $booking) }}" class="mt-10 rounded-3xl border border-neutral-200 p-6">
+            <form id="refund" method="POST" action="{{ route('my-bookings.refund-request', $booking) }}" class="mt-10 rounded-3xl border border-neutral-200 p-6">
                 @csrf
                 <h2 class="font-bold text-ink">{{ __('Request a refund') }}</h2>
                 <p class="mt-1 text-sm text-muted">@if ($booking->amountPaid() > 0)
@@ -166,7 +199,7 @@
         @endcan
 
         @can('cancel', $booking)
-            <form method="POST" action="{{ route('my-bookings.cancel', $booking) }}" class="mt-10 rounded-3xl border border-neutral-200 p-6"
+            <form id="cancel" method="POST" action="{{ route('my-bookings.cancel', $booking) }}" class="mt-10 rounded-3xl border border-neutral-200 p-6"
                   onsubmit="return confirm(@js(__('Cancel this booking?')))">
                 @csrf
                 @method('PATCH')
@@ -177,6 +210,15 @@
                 @error('reason')
                     <p class="mt-2 text-sm text-brand-dark">{{ $message }}</p>
                 @enderror
+                @if ($booking->hasMoneyToRefund())
+                    <label class="mt-4 flex items-start gap-3 text-sm text-ink">
+                        <input type="checkbox" name="request_refund" value="1" @checked(old('reason') === null || old('request_refund')) class="mt-0.5 rounded border-neutral-300 text-ink focus:ring-ink">
+                        <span>
+                            <span class="font-semibold">{{ __('Also ask the hotel to refund my payment') }}</span>
+                            <span class="block text-muted">{{ __('The hotel reviews your request and tells you if it is approved, and for how much.') }}</span>
+                        </span>
+                    </label>
+                @endif
                 <button type="submit"
                         class="mt-4 rounded-full border border-ink px-5 py-2 text-sm font-semibold text-ink transition hover:bg-ink hover:text-white">
                     {{ __('Cancel booking') }}

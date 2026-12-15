@@ -5,7 +5,9 @@ namespace App\Models;
 use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
 use App\Enums\IdType;
+use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
+use App\Enums\RefundDecision;
 use App\Models\Concerns\HasFolio;
 use App\Models\Concerns\HasPayments;
 use App\Support\PropertyTime;
@@ -32,6 +34,7 @@ use Illuminate\Support\Str;
     'payment_slip_path', 'payment_slip_method', 'payment_slip_reference', 'payment_slip_uploaded_at',
     'payment_reviewed_by', 'payment_reviewed_at', 'payment_rejection_reason',
     'refund_requested_at', 'refund_request_reason', 'refund_resolved_at',
+    'refund_decision', 'refund_approved_amount', 'refund_decision_note', 'refund_decided_by', 'refund_decided_at',
 ])]
 class Booking extends Model
 {
@@ -87,6 +90,9 @@ class Booking extends Model
             'cancelled_at' => 'datetime',
             'refund_requested_at' => 'datetime',
             'refund_resolved_at' => 'datetime',
+            'refund_decision' => RefundDecision::class,
+            'refund_approved_amount' => 'decimal:2',
+            'refund_decided_at' => 'datetime',
         ];
     }
 
@@ -169,11 +175,16 @@ class Booking extends Model
         return round((float) $this->deposit_amount + (float) $this->settlement_amount + $this->paymentsNet(), 2);
     }
 
-    /** The guest asked for money back and staff have not paid it all yet. */
+    /** The guest asked for money back and it is not settled yet: waiting for a decision, or approved and not paid out. */
     public function hasPendingRefundRequest(): bool
     {
-        if ($this->refund_requested_at === null || $this->refund_resolved_at !== null) {
+        if ($this->refund_requested_at === null || $this->refund_resolved_at !== null || $this->isRefundRejected()) {
             return false;
+        }
+
+        // Approved: pending until staff have paid back the approved amount (voiding a refund makes it pending again).
+        if ($this->refund_decision === RefundDecision::Approved && $this->refund_approved_amount !== null) {
+            return $this->refundedTotal() + 0.004 < (float) $this->refund_approved_amount;
         }
 
         // Money is on the bill: pending until staff have refunded all of it.
@@ -183,6 +194,50 @@ class Booking extends Model
 
         // Only a payment slip was sent and never approved: pending until staff close the request.
         return $this->payment_slip_path !== null;
+    }
+
+    /** Staff said no to the refund request. */
+    public function isRefundRejected(): bool
+    {
+        return $this->refund_requested_at !== null && $this->refund_decision === RefundDecision::Rejected;
+    }
+
+    /** Where the refund request stands: requested | approved | rejected | paid. Null when the guest never asked. */
+    public function refundRequestState(): ?string
+    {
+        if ($this->refund_requested_at === null) {
+            return null;
+        }
+
+        if ($this->isRefundRejected()) {
+            return 'rejected';
+        }
+
+        if (! $this->hasPendingRefundRequest()) {
+            return 'paid';
+        }
+
+        return $this->refund_decision === RefundDecision::Approved ? 'approved' : 'requested';
+    }
+
+    /** Refunds recorded on the bill so far, in ETB. Voided entries are left out. */
+    public function refundedTotal(): float
+    {
+        return round((float) $this->payments()->active()->where('kind', PaymentKind::Refund->value)->sum('amount'), 2);
+    }
+
+    /** The most staff can approve: what is on the bill, or the booking total when only a slip was sent. */
+    public function refundableAmount(): float
+    {
+        $paid = $this->amountPaid();
+
+        return $paid > 0 ? $paid : round((float) $this->total_amount, 2);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function refundDecider(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'refund_decided_by');
     }
 
     /** The guest paid, or sent a payment slip, so a cancelled booking may need money paid back. */
